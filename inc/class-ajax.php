@@ -2,10 +2,10 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
- * Class PromptPay_Ajax
+ * Class JaiPay_Ajax
  * จัดการ AJAX request รับสลิปและตรวจสอบ
  */
-class PromptPay_Ajax {
+class JaiPay_Ajax {
 
     public static function register(): void {
         add_action( 'wp_ajax_promptpay_verify_slip',        [ self::class, 'handle' ] );
@@ -34,23 +34,23 @@ class PromptPay_Ajax {
 
         $slip_hash = '';
         if ( $mock === null ) {
-            if ( $order_id && PromptPay_Slip_Verify::is_rate_limited( $order_id ) ) {
+            if ( $order_id && JaiPay_Slip_Verify::is_rate_limited( $order_id ) ) {
                 wp_send_json_error([ 'message' => 'อัปโหลดสลิปบ่อยเกินไป กรุณารอสักครู่' ]);
             }
             $slip_hash = md5_file( $slip_tmp ) ?: '';
-            if ( $slip_hash && PromptPay_Slip_Verify::is_duplicate_slip( $slip_hash ) ) {
+            if ( $slip_hash && JaiPay_Slip_Verify::is_duplicate_slip( $slip_hash ) ) {
                 wp_send_json_error([ 'message' => 'สลิปนี้ถูกใช้ไปแล้ว' ]);
             }
         }
 
-        $verifier = new PromptPay_Slip_Verify();
+        $verifier = new JaiPay_Slip_Verify();
         $result   = $verifier->verify( $slip_tmp, $amount, $mock );
 
         // Save the slip in every case so admins can review it later.
-        PromptPay_Slip_Verify::save_slip_file( $slip_tmp, $order_id, $bill );
+        JaiPay_Slip_Verify::save_slip_file( $slip_tmp, $order_id, $bill );
 
         if ( $result['success'] ) {
-            if ( $slip_hash ) PromptPay_Slip_Verify::mark_slip_used( $slip_hash );
+            if ( $slip_hash ) JaiPay_Slip_Verify::mark_slip_used( $slip_hash );
             self::set_status(
                 $order_id,
                 'paid-' . $bill,

@@ -2,44 +2,63 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
- * Class PromptPay_Shortcode
- * ลงทะเบียนและ render [promptpay_qr]
+ * Class JaiPay_Shortcode
+ * ลงทะเบียนและ render [jaipay_qr]
  */
-class PromptPay_Shortcode {
+class JaiPay_Shortcode {
+
+    /** tag หลัก */
+    private const TAG = 'jaipay_qr';
+
+    /** tag เดิมก่อนเปลี่ยนชื่อปลั๊กอิน — ยังใช้ได้ ห้ามลบ อาจมีหน้าที่วางไว้แล้ว */
+    private const TAG_LEGACY = 'promptpay_qr';
 
     public static function register(): void {
-        add_shortcode( 'promptpay_qr', [ self::class, 'render' ] );
+        add_shortcode( self::TAG,        [ self::class, 'render' ] );
+        add_shortcode( self::TAG_LEGACY, [ self::class, 'render' ] );
     }
 
     /**
      * Render shortcode
-     * [promptpay_qr]
-     * [promptpay_qr phone="0812345678" amount="500"]
+     * [jaipay_qr]
+     * [jaipay_qr phone="0812345678" amount="500"]
      */
     public static function render( array $atts ): string {
         $atts = shortcode_atts([
-            'phone'  => get_option( 'promptpay_phone', '' ),
+            'phone'  => '',
             'amount' => '',
-        ], $atts, 'promptpay_qr' );
+        ], $atts, self::TAG );
 
         // ดึงยอดจาก WooCommerce Cart ถ้าไม่ได้ระบุ
         if ( $atts['amount'] === '' && function_exists( 'WC' ) && WC()->cart ) {
             $atts['amount'] = WC()->cart->get_total( 'edit' );
         }
 
-        if ( empty( $atts['phone'] ) ) {
-            return '<p class="pp-error">⚠️ กรุณาตั้งค่าเบอร์ PromptPay ใน Settings → PromptPay QR</p>';
+        $amount = (float) $atts['amount'];
+        $forced = sanitize_text_field( $atts['phone'] );
+
+        // ระบุ phone มาเอง = บังคับใช้ PromptPay ตามที่เขียนไว้ใน shortcode
+        // ไม่ระบุ = ให้ปลั๊กอินเลือก provider ตาม setting
+        $qr = $forced !== ''
+            ? jaipay_qr( $amount, [ 'mode' => 'phone', 'target' => $forced ] )
+            : jaipay_qr( $amount );
+
+        $qr_url = $qr['url'];
+
+        // เทมเพลตโชว์บรรทัด "โอนมาที่ <เบอร์>" ซึ่งมีความหมายแค่กับ PromptPay
+        // โหมด K-Shop ผู้รับเงินอยู่ใน QR ไม่มีเบอร์จะโชว์ ปล่อยว่างให้เทมเพลตซ่อนบรรทัดนั้น
+        $phone = $qr['mode'] === 'phone' ? $qr['target'] : '';
+
+        if ( $qr_url === '' ) {
+            return '<p class="pp-error">⚠️ กรุณาตั้งค่าช่องทางรับเงินใน Settings → JaiPay</p>';
         }
 
-        $phone    = sanitize_text_field( $atts['phone'] );
-        $amount   = (float) $atts['amount'];
-        $qr_url   = PromptPay_QR_Generator::generate( $phone, $amount );
         $order_id = self::get_pending_order_id();
         $nonce    = wp_create_nonce( 'promptpay_upload_slip' );
         $ajax_url = admin_url( 'admin-ajax.php' );
 
         ob_start();
-        include PROMPTPAY_DIR . 'inc/templates/payment-form.php';
+        include JAIPAY_DIR . 'inc/templates/payment-form.php';
         return ob_get_clean();
     }
 

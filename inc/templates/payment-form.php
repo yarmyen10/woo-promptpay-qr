@@ -2,7 +2,7 @@
 /**
  * Template: QR Code + Upload สลิป
  *
- * Variables ที่ส่งมาจาก PromptPay_Shortcode::render():
+ * Variables ที่ส่งมาจาก JaiPay_Shortcode::render():
  * @var string $qr_url    URL รูป QR Code
  * @var float  $amount    ยอดเงิน
  * @var string $phone     เบอร์ PromptPay
@@ -28,9 +28,11 @@ if ( ! defined( 'ABSPATH' ) ) exit;
             <span><?= number_format( $amount, 2 ) ?> <em>บาท</em></span>
         </div>
 
-        <div class="pp-phone">
-            โอนมาที่ <strong><?= esc_html( $phone ) ?></strong>
-        </div>
+        <?php if ( $phone !== '' ) : ?>
+            <div class="pp-phone">
+                โอนมาที่ <strong><?= esc_html( $phone ) ?></strong>
+            </div>
+        <?php endif; ?>
     </div>
 
     <!-- ===== Upload Section ===== -->

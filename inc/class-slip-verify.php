@@ -2,10 +2,10 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
- * Class PromptPay_Slip_Verify
+ * Class JaiPay_Slip_Verify
  * ตรวจสอบสลิปผ่าน SlipOK API หรือบันทึกรอ Admin อนุมัติ
  */
-class PromptPay_Slip_Verify {
+class JaiPay_Slip_Verify {
 
     private const SLIPOK_API_DEFAULT = 'https://api.slipok.com/api/line/apikey/';
     public  const META_KEY   = '_promptpay_slip_bill';

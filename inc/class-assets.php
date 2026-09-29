@@ -2,10 +2,10 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
- * Class PromptPay_Assets
+ * Class JaiPay_Assets
  * Enqueue CSS และ JS
  */
-class PromptPay_Assets {
+class JaiPay_Assets {
 
     public static function register(): void {
         add_action( 'wp_enqueue_scripts', [ self::class, 'enqueue' ] );
@@ -13,22 +13,22 @@ class PromptPay_Assets {
 
     public static function enqueue(): void {
         wp_enqueue_style(
-            'promptpay-qr',
-            PROMPTPAY_URL . 'assets/css/promptpay.css',
+            'jaipay',
+            JAIPAY_URL . 'assets/css/jaipay.css',
             [],
-            PROMPTPAY_VERSION
+            JAIPAY_VERSION
         );
 
         wp_enqueue_script(
-            'promptpay-qr',
-            PROMPTPAY_URL . 'assets/js/promptpay.js',
+            'jaipay',
+            JAIPAY_URL . 'assets/js/jaipay.js',
             [ 'jquery' ],
-            PROMPTPAY_VERSION,
+            JAIPAY_VERSION,
             true // load in footer
         );
 
         // ส่ง ajax_url เข้า JS
-        wp_localize_script( 'promptpay-qr', 'PromptPayData', [
+        wp_localize_script( 'jaipay', 'JaiPayData', [
             'ajaxUrl' => admin_url( 'admin-ajax.php' ),
         ]);
     }

@@ -96,8 +96,8 @@
             formData.append('order_id', submitBtn.dataset.order || '0');
             formData.append('slip',     currentFile);
 
-            const ajaxUrl = (typeof PromptPayData !== 'undefined')
-                ? PromptPayData.ajaxUrl
+            const ajaxUrl = (typeof JaiPayData !== 'undefined')
+                ? JaiPayData.ajaxUrl
                 : '/wp-admin/admin-ajax.php';
 
             fetch(ajaxUrl, {

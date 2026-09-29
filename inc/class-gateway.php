@@ -2,22 +2,24 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
- * Class PromptPay_Gateway
+ * Class JaiPay_Gateway
  * ลงทะเบียน PromptPay QR เป็น Payment Method ใน WooCommerce
  * ปรากฏใน WooCommerce → Settings → Payments
  */
-class PromptPay_Gateway extends WC_Payment_Gateway {
+class JaiPay_Gateway extends WC_Payment_Gateway {
 
     public string $phone            = '';
     public string $slipok_key       = '';
     public string $slipok_endpoint  = '';
 
     public function __construct() {
-        $this->id                 = 'promptpay_qr';
+        // ห้ามเปลี่ยน id — ถูกบันทึกเป็น _payment_method ของทุกออเดอร์ที่เคยสั่ง
+        // และ WooCommerce ใช้ตั้งชื่อ option 'woocommerce_promptpay_qr_settings' จากค่านี้
+        $this->id                 = JaiPay_Plugin::GATEWAY_ID;
         $this->icon               = '';
         $this->has_fields         = true;
-        $this->method_title       = 'PromptPay QR';
-        $this->method_description = 'ชำระเงินผ่าน PromptPay QR Code พร้อมแนบสลิปยืนยัน';
+        $this->method_title       = 'JaiPay';
+        $this->method_description = 'ชำระเงินผ่าน QR Code (PromptPay / K-Shop) พร้อมแนบสลิปยืนยันอัตโนมัติ';
 
         $this->init_form_fields();
         $this->init_settings();
@@ -79,13 +81,13 @@ class PromptPay_Gateway extends WC_Payment_Gateway {
             'enabled' => [
                 'title'   => 'เปิดใช้งาน',
                 'type'    => 'checkbox',
-                'label'   => 'เปิดใช้ PromptPay QR',
+                'label'   => 'เปิดใช้ JaiPay',
                 'default' => 'yes',
             ],
             'title' => [
                 'title'       => 'ชื่อที่แสดงในหน้า Checkout',
                 'type'        => 'text',
-                'default'     => 'ชำระผ่าน PromptPay QR',
+                'default'     => 'ชำระผ่าน QR Code',
                 'description' => 'ชื่อที่ลูกค้าเห็นตอนเลือกวิธีชำระเงิน',
                 'desc_tip'    => true,
             ],
@@ -131,7 +133,7 @@ class PromptPay_Gateway extends WC_Payment_Gateway {
         $nonce    = wp_create_nonce( 'promptpay_upload_slip' );
         $ajax_url = admin_url( 'admin-ajax.php' );
 
-        // include PROMPTPAY_DIR . 'inc/templates/payment-form.php';
+        // include JAIPAY_DIR . 'inc/templates/payment-form.php';
     }
 
     /**
@@ -154,7 +156,7 @@ class PromptPay_Gateway extends WC_Payment_Gateway {
         $slip_tmp = $_FILES['slip']['tmp_name'] ?? '';
 
         if ( $slip_tmp ) {
-            $verifier = new PromptPay_Slip_Verify();
+            $verifier = new JaiPay_Slip_Verify();
             $result   = $verifier->verify( $slip_tmp, (float) $order->get_total() );
 
             if ( $result['success'] ) {

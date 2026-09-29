@@ -2,35 +2,52 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
- * Class PromptPay_REST_API
+ * Class JaiPay_REST_API
  *
- * Endpoints:
- *   GET  /wp-json/promptpay/v1/config
- *   POST /wp-json/promptpay/v1/config
- *   GET  /wp-json/promptpay/v1/qr?amount=500
- *   POST /wp-json/promptpay/v1/verify-slip
- *   GET    /wp-json/promptpay/v1/slip/{order_id}/{bill}
- *   DELETE /wp-json/promptpay/v1/slip/{order_id}/{bill}
+ * Endpoints (ใช้ jaipay/v1 หรือ promptpay/v1 ก็ได้ ผลลัพธ์เหมือนกัน):
+ *   GET    /wp-json/jaipay/v1/config
+ *   POST   /wp-json/jaipay/v1/config
+ *   GET    /wp-json/jaipay/v1/qr?amount=500
+ *   POST   /wp-json/jaipay/v1/verify-slip
+ *   GET    /wp-json/jaipay/v1/slip/{order_id}/{bill}
+ *   DELETE /wp-json/jaipay/v1/slip/{order_id}/{bill}
  */
-class PromptPay_REST_API {
+class JaiPay_REST_API {
 
-    private const NAMESPACE = 'promptpay/v1';
+    /**
+     * ลงทะเบียน route ชุดเดียวกันไว้ทั้ง 2 namespace
+     *
+     * 'promptpay/v1' คือชื่อก่อนเปลี่ยนมาเป็น JaiPay — **ห้ามลบ** เพราะมีของที่ยิงอยู่จริง
+     * (เช่น bigboss SPA เรียก 5 endpoint และ thank-you.php เรียก /slip) ลบแล้วพังทันที
+     * ของใหม่ควรเรียก 'jaipay/v1'
+     */
+    private const NAMESPACES = [ 'jaipay/v1', 'promptpay/v1' ];
+
+    /** namespace ที่กำลังลงทะเบียนอยู่ในรอบปัจจุบัน */
+    private static string $ns = 'jaipay/v1';
 
     public static function register(): void {
         add_action( 'rest_api_init', [ self::class, 'register_routes' ] );
     }
 
     public static function register_routes(): void {
+        foreach ( self::NAMESPACES as $ns ) {
+            self::$ns = $ns;
+            self::register_routes_in_namespace();
+        }
+    }
+
+    private static function register_routes_in_namespace(): void {
 
         // GET /config — ดึง phone + slipok_key
-        register_rest_route( self::NAMESPACE, '/config', [
+        register_rest_route( self::$ns, '/config', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'get_config' ],
             'permission_callback' => [ self::class, 'is_admin' ],
         ]);
 
         // POST /config — อัปเดต phone + slipok_key + slipok_endpoint + qr_mode + biller_id
-        register_rest_route( self::NAMESPACE, '/config', [
+        register_rest_route( self::$ns, '/config', [
             'methods'             => 'POST',
             'callback'            => [ self::class, 'update_config' ],
             'permission_callback' => [ self::class, 'is_admin' ],
@@ -45,7 +62,7 @@ class PromptPay_REST_API {
         ]);
 
         // GET /qr?amount=500 — สร้าง QR URL
-        register_rest_route( self::NAMESPACE, '/qr', [
+        register_rest_route( self::$ns, '/qr', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'get_qr' ],
             'permission_callback' => '__return_true',
@@ -55,34 +72,34 @@ class PromptPay_REST_API {
         ]);
 
         // POST /verify-slip — ตรวจสอบสลิป (แทน AJAX)
-        register_rest_route( self::NAMESPACE, '/verify-slip', [
+        register_rest_route( self::$ns, '/verify-slip', [
             'methods'             => 'POST',
             'callback'            => [ self::class, 'verify_slip' ],
             'permission_callback' => '__return_true',
         ]);
 
         // GET /slip/{order_id}/{bill} — ดูไฟล์สลิป
-        register_rest_route( self::NAMESPACE, '/slip/(?P<order_id>\d+)/(?P<bill>\d+)', [
+        register_rest_route( self::$ns, '/slip/(?P<order_id>\d+)/(?P<bill>\d+)', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'serve_slip' ],
             'permission_callback' => [ self::class, 'can_view_slip' ],
         ]);
 
         // DELETE /slip/{order_id}/{bill} — ลบไฟล์สลิปและ order meta
-        register_rest_route( self::NAMESPACE, '/slip/(?P<order_id>\d+)/(?P<bill>\d+)', [
+        register_rest_route( self::$ns, '/slip/(?P<order_id>\d+)/(?P<bill>\d+)', [
             'methods'             => 'DELETE',
             'callback'            => [ self::class, 'delete_slip' ],
             'permission_callback' => [ self::class, 'is_admin' ],
         ]);
 
         // POST /re-verify/{order_id}/{bill} — ส่งสลิปที่เก็บไว้ไปตรวจสอบ SlipOK อีกครั้ง
-        register_rest_route( self::NAMESPACE, '/re-verify/(?P<order_id>\d+)/(?P<bill>\d+)', [
+        register_rest_route( self::$ns, '/re-verify/(?P<order_id>\d+)/(?P<bill>\d+)', [
             'methods'             => 'POST',
             'callback'            => [ self::class, 're_verify_slip' ],
             'permission_callback' => [ self::class, 'is_admin' ],
         ]);
 
-        register_rest_route( self::NAMESPACE, '/me', [
+        register_rest_route( self::$ns, '/me', [
             'methods'             => 'GET',
             'callback'            => function() {
                 return rest_ensure_response([
@@ -108,6 +125,7 @@ class PromptPay_REST_API {
             'slipok_endpoint'  => $gateway ? $gateway->get_option('slipok_endpoint') : '',
             'qr_mode'          => get_option( 'promptpay_qr_mode', 'phone' ),
             'biller_id'        => get_option( 'promptpay_biller_id', '' ),
+            'kshop_payload'    => get_option( KShop_QR_Generator::OPTION_PAYLOAD, '' ),
         ]);
     }
 
@@ -129,24 +147,42 @@ class PromptPay_REST_API {
         if ( $req->has_param('qr_mode') )            update_option( 'promptpay_qr_mode',          $req->get_param('qr_mode') );
         if ( $req->has_param('biller_id') )          update_option( 'promptpay_biller_id',        $req->get_param('biller_id') );
 
+        // static K-Shop QR payload ของร้าน — เก็บเฉพาะตัวเลข/ตัวอักษร ตัดช่องว่างที่ติดมาจากการก๊อป
+        if ( $req->has_param('kshop_payload') ) {
+            update_option(
+                KShop_QR_Generator::OPTION_PAYLOAD,
+                preg_replace( '/\s+/', '', sanitize_text_field( (string) $req->get_param('kshop_payload') ) )
+            );
+        }
+
         return rest_ensure_response([ 'success' => true, 'settings' => $settings ]);
     }
 
     /** GET /qr?amount=500 */
     public static function get_qr( WP_REST_Request $req ): WP_REST_Response {
-        $gateway   = self::gateway();
-        $qr_mode   = get_option( 'promptpay_qr_mode', 'phone' );
-        $amount    = (float) $req->get_param('amount');
+        $amount  = (float) $req->get_param('amount');
+        $qr_mode = get_option( 'promptpay_qr_mode', 'phone' );
 
-        if ( $qr_mode === 'biller' ) {
-            $biller_id = get_option( 'promptpay_biller_id', '' );
-            $qr_url    = KShop_QR_Generator::generate( $biller_id, $amount );
-            return rest_ensure_response([ 'mode' => 'biller', 'biller_id' => $biller_id, 'amount' => $amount, 'qr_url' => $qr_url ]);
+        // เลือก provider ที่ jaipay_qr_url() ที่เดียว — ไม่ทำซ้ำตรงนี้
+        $qr_url = jaipay_qr_url( $amount );
+
+        // โหมด biller แต่ยังไม่ได้วาง payload → jaipay_qr_url() ถอยไป PromptPay ให้แล้ว
+        // รายงาน mode ตามของที่ได้จริง ไม่ใช่ตามที่ตั้งค่าไว้
+        if ( $qr_mode === 'biller' && KShop_QR_Generator::is_configured() ) {
+            return rest_ensure_response([
+                'mode'      => 'biller',
+                'biller_id' => get_option( 'promptpay_biller_id', '' ),
+                'amount'    => $amount,
+                'qr_url'    => $qr_url,
+            ]);
         }
 
-        $phone  = $gateway ? $gateway->get_option('phone') : '';
-        $qr_url = PromptPay_QR_Generator::generate( $phone, $amount );
-        return rest_ensure_response([ 'mode' => 'phone', 'phone' => $phone, 'amount' => $amount, 'qr_url' => $qr_url ]);
+        return rest_ensure_response([
+            'mode'   => 'phone',
+            'phone'  => jaipay_default_phone(),
+            'amount' => $amount,
+            'qr_url' => $qr_url,
+        ]);
     }
 
     /** POST /verify-slip */
@@ -170,21 +206,21 @@ class PromptPay_REST_API {
 
         $slip_hash = '';
         if ( $mock === null ) {
-            if ( $order_id && PromptPay_Slip_Verify::is_rate_limited( $order_id ) ) {
+            if ( $order_id && JaiPay_Slip_Verify::is_rate_limited( $order_id ) ) {
                 return new WP_REST_Response([ 'success' => false, 'message' => 'อัปโหลดสลิปบ่อยเกินไป กรุณารอสักครู่' ], 429);
             }
             $slip_hash = md5_file( $slip_tmp ) ?: '';
-            if ( $slip_hash && PromptPay_Slip_Verify::is_duplicate_slip( $slip_hash ) ) {
+            if ( $slip_hash && JaiPay_Slip_Verify::is_duplicate_slip( $slip_hash ) ) {
                 return new WP_REST_Response([ 'success' => false, 'message' => 'สลิปนี้ถูกใช้ไปแล้ว' ], 422);
             }
         }
 
-        $verifier = new PromptPay_Slip_Verify();
+        $verifier = new JaiPay_Slip_Verify();
         $result   = $verifier->verify( $slip_tmp, $amount, $mock );
 
         if ( $result['success'] ) {
-            if ( $slip_hash ) PromptPay_Slip_Verify::mark_slip_used( $slip_hash );
-            PromptPay_Slip_Verify::save_slip_file( $slip_tmp, $order_id, $bill );
+            if ( $slip_hash ) JaiPay_Slip_Verify::mark_slip_used( $slip_hash );
+            JaiPay_Slip_Verify::save_slip_file( $slip_tmp, $order_id, $bill );
             self::complete_order( $order_id, $bill );
             return rest_ensure_response([
                 'success'  => true,
@@ -200,7 +236,7 @@ class PromptPay_REST_API {
     public static function serve_slip( WP_REST_Request $req ) {
         $order_id = (int) $req->get_param('order_id');
         $bill     = (int) $req->get_param('bill');
-        $relative = PromptPay_Slip_Verify::get_slip_path( $order_id, $bill );
+        $relative = JaiPay_Slip_Verify::get_slip_path( $order_id, $bill );
 
         $upload_dir = wp_upload_dir();
         $filepath   = $upload_dir['basedir'] . '/' . $relative;
@@ -235,7 +271,7 @@ class PromptPay_REST_API {
         }
 
         // ลบไฟล์สลิปจาก disk
-        $relative = PromptPay_Slip_Verify::get_slip_path( $order_id, $bill );
+        $relative = JaiPay_Slip_Verify::get_slip_path( $order_id, $bill );
         if ( $relative ) {
             $upload_dir = wp_upload_dir();
             $filepath   = $upload_dir['basedir'] . '/' . $relative;
@@ -245,7 +281,7 @@ class PromptPay_REST_API {
         }
 
         // ล้าง slip path meta (plugin)
-        $order->delete_meta_data( PromptPay_Slip_Verify::META_KEY . $bill );
+        $order->delete_meta_data( JaiPay_Slip_Verify::META_KEY . $bill );
 
         // reset bill meta (child theme)
         $order->update_meta_data( "_bill{$bill}_status",  'pending' );
@@ -270,7 +306,7 @@ class PromptPay_REST_API {
             return new WP_REST_Response( [ 'success' => false, 'message' => 'ไม่พบ Order' ], 404 );
         }
 
-        $relative = PromptPay_Slip_Verify::get_slip_path( $order_id, $bill );
+        $relative = JaiPay_Slip_Verify::get_slip_path( $order_id, $bill );
         if ( ! $relative ) {
             return new WP_REST_Response( [ 'success' => false, 'message' => 'ไม่พบสลิปใน Order นี้' ], 404 );
         }
@@ -282,7 +318,7 @@ class PromptPay_REST_API {
         }
 
         $amount   = self::get_order_amount( $order_id );
-        $verifier = new PromptPay_Slip_Verify();
+        $verifier = new JaiPay_Slip_Verify();
         $result   = $verifier->verify( $filepath, $amount );
 
         if ( $result['success'] ) {
@@ -381,7 +417,7 @@ class PromptPay_REST_API {
             return (int) $order->get_customer_id() === get_current_user_id();
         }
 
-        // แบบที่ 2 — Application Password (เรียกจาก Jaonaichan)
+        // แบบที่ 2 — Application Password (เรียกจากระบบภายนอก)
         $auth = self::read_auth_header( $req );
         if ( $auth && str_starts_with( $auth, 'Basic ' ) ) {
             $credentials = base64_decode( substr( $auth, 6 ) );
@@ -393,9 +429,9 @@ class PromptPay_REST_API {
             return user_can( $user, 'manage_options' );
         }
 
-        // แบบที่ 3 — JWT Bearer (เรียกจาก bigboss SPA)
+        // แบบที่ 3 — JWT Bearer (เรียกจาก SPA ภายนอก)
         // JWT Auth plugin authenticate ผ่าน determine_current_user filter ไปแล้ว
-        // gating ตรงกับ jaonaichan/v1/orders ที่ใช้ is_user_logged_in() อย่างเดียว
+        // gate ด้วย is_user_logged_in() อย่างเดียว ให้ตรงกับ REST ตัวอื่นของระบบที่เรียกมา
         if ( $auth && str_starts_with( $auth, 'Bearer ' ) && is_user_logged_in() ) {
             return true;
         }
