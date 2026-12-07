@@ -35,7 +35,13 @@ class JaiPay_Slip_Verify {
                 : $this->fail( '[mock] สลิปไม่ผ่าน' );
         }
 
-        if ( $this->api_key ) {
+        // ตรวจก่อนส่ง จะได้ไม่เสียโควต้า SlipOK กับไฟล์ที่ไม่ใช่รูป
+        if ( @getimagesize( $tmp_file ) === false ) {
+            return $this->fail( 'ไฟล์ที่แนบไม่ใช่รูปภาพ' );
+        }
+
+        // ไม่รู้ยอดที่ต้องจ่าย = ตรวจยอดไม่ได้ ห้ามปล่อยผ่านอัตโนมัติ
+        if ( $this->api_key && $amount > 0 ) {
             return $this->verify_via_slipok( $tmp_file, $amount );
         }
 
@@ -127,6 +133,19 @@ class JaiPay_Slip_Verify {
     }
 
     /**
+     * ยอดของบิลนั้นๆ จาก order meta _bill{N}_amount — fallback เป็นยอดรวมออเดอร์
+     * ทุกทางที่ตรวจสลิป (AJAX, REST, re-verify) ต้องใช้ตัวนี้ตัวเดียว อย่าให้ client กำหนดยอดเอง
+     */
+    public static function get_bill_amount( int $order_id, int $bill ): float {
+        if ( ! $order_id || ! function_exists( 'wc_get_order' ) ) return 0.0;
+        $order = wc_get_order( $order_id );
+        if ( ! $order ) return 0.0;
+        $meta = $order->get_meta( "_bill{$bill}_amount", true );
+        if ( $meta !== '' && $meta !== false && (float) $meta > 0 ) return (float) $meta;
+        return (float) $order->get_total();
+    }
+
+    /**
      * ตรวจสอบสลิปผ่าน SlipOK API
      */
     private function verify_via_slipok( string $tmp_file, float $expected_amount ): array {
@@ -135,9 +154,7 @@ class JaiPay_Slip_Verify {
             'files' => new CURLFile( $tmp_file ),
             'log'   => 'true',
         ];
-        if ( $expected_amount > 0 ) {
-            $fields['amount'] = (string) $expected_amount;
-        }
+        // ไม่ส่ง amount ให้ SlipOK: มันเทียบแบบตรงตัว (1013) แต่ร้านรับยอดที่ >= บิล — เทียบเองใน check_amount()
 
         $ch = curl_init( $uri );
         curl_setopt_array( $ch, [
@@ -185,7 +202,34 @@ class JaiPay_Slip_Verify {
             }
         }
 
-        return $this->ok( 'ชำระเงินสำเร็จ! ขอบคุณครับ', $body['data'] );
+        return self::check_amount( (array) ( $body['data'] ?? [] ), $expected_amount );
+    }
+
+    /**
+     * ยอดบนสลิป (data.amount) ต้อง >= ยอดบิล — เทียบเป็นสตางค์กันทศนิยมคลาด
+     * note ใช้ต่อท้ายหมายเหตุออเดอร์เมื่อโอนเกิน
+     */
+    public static function check_amount( array $data, float $expected ): array {
+        if ( ! is_numeric( $data['amount'] ?? null ) ) {
+            return [ 'success' => false, 'message' => 'อ่านยอดเงินจากสลิปไม่ได้' ];
+        }
+
+        $paid = (float) $data['amount'];
+        $diff = (int) round( $paid * 100 ) - (int) round( $expected * 100 );
+
+        if ( $diff < 0 ) {
+            return [
+                'success' => false,
+                'message' => sprintf( 'ยอดในสลิป %s บาท น้อยกว่ายอดที่ต้องชำระ %s บาท', number_format( $paid, 2 ), number_format( $expected, 2 ) ),
+            ];
+        }
+
+        return [
+            'success' => true,
+            'message' => 'ชำระเงินสำเร็จ! ขอบคุณครับ',
+            'data'    => $data,
+            'note'    => $diff > 0 ? sprintf( 'โอนเกิน %s บาท', number_format( $diff / 100, 2 ) ) : '',
+        ];
     }
 
     // ---- Helpers ----

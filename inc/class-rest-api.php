@@ -75,7 +75,8 @@ class JaiPay_REST_API {
         register_rest_route( self::$ns, '/verify-slip', [
             'methods'             => 'POST',
             'callback'            => [ self::class, 'verify_slip' ],
-            'permission_callback' => '__return_true',
+            // admin เท่านั้น — ผู้เรียกจริงคือ bigboss (invoice); checkout/thank-you ใช้ AJAX + nonce
+            'permission_callback' => [ self::class, 'is_admin' ],
         ]);
 
         // GET /slip/{order_id}/{bill} — ดูไฟล์สลิป
@@ -196,8 +197,21 @@ class JaiPay_REST_API {
         $slip_tmp = $files['slip']['tmp_name'];
         $order_id      = intval( $req->get_param('order_id') );
         $bill          = intval( $req->get_param('bill') ?? 1 );
-        $passed_amount = (float) ( $req->get_param('amount') ?? 0 );
-        $amount        = $passed_amount > 0 ? $passed_amount : self::get_order_amount( $order_id );
+
+        if ( $bill !== 1 && $bill !== 2 ) {
+            return new WP_REST_Response([ 'success' => false, 'message' => 'bill ต้องเป็น 1 หรือ 2' ], 400);
+        }
+
+        // มี order_id = ยอดมาจากออเดอร์เสมอ (ห้ามเชื่อ amount จาก client)
+        // ไม่มี order_id = โหมด invoice ของ bigboss ใช้ amount ที่ส่งมา
+        if ( $order_id ) {
+            if ( ! wc_get_order( $order_id ) ) {
+                return new WP_REST_Response([ 'success' => false, 'message' => 'ไม่พบ Order' ], 404);
+            }
+            $amount = JaiPay_Slip_Verify::get_bill_amount( $order_id, $bill );
+        } else {
+            $amount = (float) ( $req->get_param('amount') ?? 0 );
+        }
 
         $mock_param = $req->get_param('mock_result');
         $mock       = ( defined( 'WP_DEBUG' ) && WP_DEBUG && $mock_param !== null )
@@ -221,7 +235,7 @@ class JaiPay_REST_API {
         if ( $result['success'] ) {
             if ( $slip_hash ) JaiPay_Slip_Verify::mark_slip_used( $slip_hash );
             JaiPay_Slip_Verify::save_slip_file( $slip_tmp, $order_id, $bill );
-            self::complete_order( $order_id, $bill );
+            self::complete_order( $order_id, $bill, $result['note'] ?? '' );
             return rest_ensure_response([
                 'success'  => true,
                 'message'  => $result['message'],
@@ -317,12 +331,12 @@ class JaiPay_REST_API {
             return new WP_REST_Response( [ 'success' => false, 'message' => 'ไม่พบไฟล์สลิปบน server' ], 404 );
         }
 
-        $amount   = self::get_order_amount( $order_id );
+        $amount   = JaiPay_Slip_Verify::get_bill_amount( $order_id, $bill );
         $verifier = new JaiPay_Slip_Verify();
         $result   = $verifier->verify( $filepath, $amount );
 
         if ( $result['success'] ) {
-            self::complete_order( $order_id, $bill );
+            self::complete_order( $order_id, $bill, $result['note'] ?? '' );
             return rest_ensure_response( [
                 'success' => true,
                 'message' => $result['message'],
@@ -340,25 +354,23 @@ class JaiPay_REST_API {
     // =========================================================
 
     /** Mark order complete ตาม bill */
-    private static function complete_order( int $order_id, int $bill = 1 ): void {
+    private static function complete_order( int $order_id, int $bill = 1, string $note = '' ): void {
         if ( ! $order_id || ! function_exists('wc_get_order') ) return;
 
         $order = wc_get_order( $order_id );
         if ( ! $order ) return;
 
-        if ( $bill === 1 ) {
-            $order->update_status( 'on-hold', 'ชำระบิลแรกผ่าน PromptPay แล้ว' );
-        } else {
-            $order->payment_complete();
-            $order->update_status( 'processing', 'ชำระครบทุกบิลผ่าน PromptPay แล้ว' );
+        // สถานะเดียวกับ AJAX (paid-N) + sync bill meta เหมือน PATCH status ใน orders_api.php
+        // (AJAX ไม่ทำ meta เอง หน้า thank-you PATCH ตามทีหลัง แต่ re-verify ไม่มีใครตามให้)
+        $now = current_time( 'mysql' );
+        foreach ( range( 1, $bill ) as $n ) {
+            if ( $order->get_meta( "_bill{$n}_status", true ) !== 'paid' ) {
+                $order->update_meta_data( "_bill{$n}_status", 'paid' );
+                $order->update_meta_data( "_bill{$n}_paid_at", $now );
+            }
         }
-    }
-
-    /** ดึงยอด Order */
-    private static function get_order_amount( int $order_id ): float {
-        if ( ! $order_id || ! function_exists('wc_get_order') ) return 0.0;
-        $order = wc_get_order( $order_id );
-        return $order ? (float) $order->get_total() : 0.0;
+        $order->save();
+        $order->update_status( 'paid-' . $bill, trim( sprintf( 'ตรวจสอบสลิปบิลที่ %d ผ่าน %s', $bill, $note ) ) );
     }
 
     /** URL หน้าขอบคุณ */

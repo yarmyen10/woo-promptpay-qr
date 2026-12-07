@@ -26,7 +26,7 @@ class JaiPay_Ajax {
         $slip_tmp = $_FILES['slip']['tmp_name'];
         $order_id = intval( $_POST['order_id'] ?? 0 );
         $bill     = intval( $_POST['bill'] ?? 1 );
-        $amount   = self::get_bill_amount( $order_id, $bill );
+        $amount   = JaiPay_Slip_Verify::get_bill_amount( $order_id, $bill );
 
         $mock = ( defined( 'WP_DEBUG' ) && WP_DEBUG && isset( $_POST['mock_result'] ) )
                     ? filter_var( $_POST['mock_result'], FILTER_VALIDATE_BOOLEAN )
@@ -54,7 +54,7 @@ class JaiPay_Ajax {
             self::set_status(
                 $order_id,
                 'paid-' . $bill,
-                sprintf( 'ตรวจสอบสลิปบิลที่ %d ผ่าน', $bill )
+                trim( sprintf( 'ตรวจสอบสลิปบิลที่ %d ผ่าน %s', $bill, $result['note'] ?? '' ) )
             );
             wp_send_json_success([
                 'verify'   => true,
@@ -80,19 +80,6 @@ class JaiPay_Ajax {
             'verify'  => false,
             'message' => $result['message'],
         ]);
-    }
-
-    /**
-     * ดึงยอดของ bill นั้นๆ จาก order meta _bill{N}_amount
-     * fallback เป็น order total ถ้าไม่มี meta
-     */
-    private static function get_bill_amount( int $order_id, int $bill ): float {
-        if ( ! $order_id || ! function_exists( 'wc_get_order' ) ) return 0.0;
-        $order = wc_get_order( $order_id );
-        if ( ! $order ) return 0.0;
-        $meta = $order->get_meta( "_bill{$bill}_amount", true );
-        if ( $meta !== '' && $meta !== false ) return (float) $meta;
-        return (float) $order->get_total();
     }
 
     /**
