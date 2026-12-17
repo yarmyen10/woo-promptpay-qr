@@ -18,7 +18,10 @@ if ( ! function_exists( 'jaipay_slip_reject_reason' ) ) {
         $is_owner = $user_id > 0 && (int) $order->get_customer_id() === $user_id;   // > 0: ออเดอร์ guest มี customer_id 0
         if ( ! $is_owner && ! current_user_can( 'manage_options' ) ) return 'ไม่มีสิทธิ์ส่งสลิปของคำสั่งซื้อนี้';
 
-        if ( ! in_array( $order->get_status(), [ "pending-payment-{$bill}", "wait-verify-{$bill}" ], true ) ) {
+        $waiting = [ "pending-payment-{$bill}", "wait-verify-{$bill}" ];
+        // บิล 1: สถานะก่อนจ่ายแบบเก่า (waiting-transfer / pending / on-hold ของ gateway) ยังต้องแนบสลิปได้
+        if ( $bill === 1 ) array_push( $waiting, 'waiting-transfer', 'pending', 'on-hold' );
+        if ( ! in_array( $order->get_status(), $waiting, true ) ) {
             return 'บิลนี้ไม่ได้อยู่ในสถานะรอชำระ';
         }
         return null;

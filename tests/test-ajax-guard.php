@@ -58,6 +58,7 @@ try {
     $mine_paid1 = $make( $me->ID, 'paid-1' );
     $mine_wv2   = $make( $me->ID, 'wait-verify-2' );
     $others_pp1 = $make( $other, 'pending-payment-1' );
+    $mine_wt    = $make( $me->ID, 'waiting-transfer' );
 
     $as = function ( int $user, int $order_id, int $bill ) use ( $guard ): ?string {
         wp_set_current_user( $user );
@@ -72,7 +73,9 @@ try {
     check( 'paid-1 bill 1 rejected',                      $as( $me->ID, $mine_paid1, 1 ) !== null );
     check( 'pending-payment-1 but bill 2 rejected',       $as( $me->ID, $mine_pp1, 2 ) !== null );
     check( 'bill 3 rejected',                             $as( $me->ID, $mine_pp1, 3 ) !== null );
-    check( 'missing order rejected',                      $as( $me->ID, 0, 1 ) !== null );
+    check( 'own waiting-transfer (old pre-bill-1 status) bill 1 allowed', $as( $me->ID, $mine_wt, 1 ) === null );
+    check( 'waiting-transfer but bill 2 rejected',        $as( $me->ID, $mine_wt, 2 ) !== null );
+    check( 'missing order rejected',                     $as( $me->ID, 0, 1 ) !== null );
     check( 'no nopriv registration', ! str_contains( file_get_contents( __DIR__ . '/../inc/class-ajax.php' ), 'wp_ajax_nopriv_' ) );
 } catch ( Throwable $e ) {
     check( 'setup', false, $e->getMessage() );
