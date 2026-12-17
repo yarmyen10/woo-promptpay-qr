@@ -190,7 +190,7 @@ class JaiPay_Slip_Verify {
 
         if ( $proxy_type === 'MSISDN' && $proxy_value ) {
             $our_phone = (string) get_option( 'promptpay_phone', '' );
-            if ( $our_phone && ! $this->phones_match( $our_phone, $proxy_value ) ) {
+            if ( $our_phone && ! self::phones_match( $our_phone, $proxy_value ) ) {
                 return $this->fail( 'สลิปโอนไปยังบัญชีอื่น ไม่ใช่บัญชีของร้าน' );
             }
         }
@@ -234,10 +234,16 @@ class JaiPay_Slip_Verify {
 
     // ---- Helpers ----
 
-    private function phones_match( string $a, string $b ): bool {
-        $norm = fn( string $n ) => substr( preg_replace( '/\D/', '', $n ), -9 );
-        $na = $norm( $a );
-        return $na !== '' && $na === $norm( $b );
+    /**
+     * เบอร์ร้าน ($ours) ตรงกับเบอร์ผู้รับบนสลิป ($slip) ไหม
+     * SlipOK ส่งเบอร์ผู้รับแบบปิดบางส่วน เช่น "xxx-xxx-8799" — เทียบเฉพาะเลขท้ายที่สลิปเปิดให้เห็น
+     * (อย่างน้อย 4 หลัก, มากสุด 9 หลักท้าย เพื่อตัด 0 / รหัสประเทศ 66 ออก)
+     */
+    public static function phones_match( string $ours, string $slip ): bool {
+        $a = preg_replace( '/\D/', '', $ours );
+        $b = preg_match( '/(\d+)$/', preg_replace( '/[\s\-]/', '', $slip ), $m ) ? $m[1] : '';
+        $n = min( 9, strlen( $b ) );
+        return $n >= 4 && strlen( $a ) >= $n && substr( $a, -$n ) === substr( $b, -$n );
     }
 
     private function ok( string $message, array $data = [] ): array {
