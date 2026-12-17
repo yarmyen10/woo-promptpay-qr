@@ -17,4 +17,24 @@ foreach ( $cases as $name => [ $data, $expected, $ok, $note ] ) {
     $failed += $pass ? 0 : 1;
     echo ( $pass ? 'PASS ' : 'FAIL ' ) . $name . PHP_EOL;
 }
+
+// เบอร์ผู้รับบนสลิป: SlipOK ปิดเลขบางส่วน ("xxx-xxx-5678") — เบอร์ร้านสมมติ 0812345678
+$phones = [
+    'ปิดเลข ตรง 4 หลักท้าย'     => [ 'xxx-xxx-5678',    true ],
+    'ปิดเลข คนละเบอร์'          => [ 'xxx-xxx-8799',    false ],
+    'เบอร์เต็ม'                 => [ '0812345678',      true ],
+    'รหัสประเทศ 66'             => [ '66812345678',     true ],
+    'รหัสประเทศ +66 มีขีด'       => [ '+66-81-234-5678', true ],
+    'เบอร์เต็ม คนละเบอร์'        => [ '0899999999',      false ],
+    'เห็นแค่ 3 หลัก'            => [ 'xxx-xxx-x678',    false ],
+    'ว่าง'                      => [ '',                false ],
+];
+foreach ( $phones as $name => [ $slip, $ok ] ) {
+    $pass = JaiPay_Slip_Verify::phones_match( '081-234-5678', $slip ) === $ok;
+    $failed += $pass ? 0 : 1;
+    echo ( $pass ? 'PASS ' : 'FAIL ' ) . 'phone: ' . $name . PHP_EOL;
+}
+$pass = JaiPay_Slip_Verify::phones_match( '', 'xxx-xxx-5678' ) === false;   // ร้านยังไม่ตั้งเบอร์
+$failed += $pass ? 0 : 1;
+echo ( $pass ? 'PASS ' : 'FAIL ' ) . 'phone: เบอร์ร้านว่าง' . PHP_EOL;
 exit( $failed ? 1 : 0 );
