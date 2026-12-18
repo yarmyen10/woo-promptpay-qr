@@ -1,6 +1,8 @@
 <?php
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+require_once __DIR__ . '/ajax-guard.php';
+
 /**
  * Class JaiPay_Ajax
  * จัดการ AJAX request รับสลิปและตรวจสอบ
@@ -8,15 +10,28 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 class JaiPay_Ajax {
 
     public static function register(): void {
-        add_action( 'wp_ajax_promptpay_verify_slip',        [ self::class, 'handle' ] );
-        add_action( 'wp_ajax_nopriv_promptpay_verify_slip', [ self::class, 'handle' ] );
+        // ไม่มี nopriv: ร้านบังคับ login ก่อนสั่งซื้อ
+        add_action( 'wp_ajax_promptpay_verify_slip', [ self::class, 'handle' ] );
     }
 
     /**
      * Handle AJAX — ตรวจสอบสลิปที่ส่งมา
+     *
+     * เมื่อตั้งสถานะออเดอร์แล้ว (ผ่านหรือไม่ผ่าน) จะยิง action:
+     *   do_action( 'jaipay_slip_result', int $order_id, int $bill, array $result )
+     *   $result = ผลจาก JaiPay_Slip_Verify::verify() — success bool, manual bool (อาจไม่มี), message, note
      */
     public static function handle(): void {
         check_ajax_referer( 'promptpay_upload_slip', 'nonce' );
+
+        $order_id = intval( $_POST['order_id'] ?? 0 );
+        $bill     = intval( $_POST['bill'] ?? 1 );
+
+        // เช็กก่อน rate limit / SlipOK เพื่อไม่ให้คำขอที่ถูกปฏิเสธกินโควตา
+        $reject = jaipay_slip_reject_reason( $order_id, $bill );
+        if ( $reject !== null ) {
+            wp_send_json_error( [ 'message' => $reject ], 403 );
+        }
 
         // ตรวจสอบไฟล์
         if ( empty( $_FILES['slip']['tmp_name'] ) ) {
@@ -24,8 +39,6 @@ class JaiPay_Ajax {
         }
 
         $slip_tmp = $_FILES['slip']['tmp_name'];
-        $order_id = intval( $_POST['order_id'] ?? 0 );
-        $bill     = intval( $_POST['bill'] ?? 1 );
         $amount   = JaiPay_Slip_Verify::get_bill_amount( $order_id, $bill );
 
         $mock = ( defined( 'WP_DEBUG' ) && WP_DEBUG && isset( $_POST['mock_result'] ) )
@@ -56,6 +69,7 @@ class JaiPay_Ajax {
                 'paid-' . $bill,
                 trim( sprintf( 'ตรวจสอบสลิปบิลที่ %d ผ่าน %s', $bill, $result['note'] ?? '' ) )
             );
+            do_action( 'jaipay_slip_result', $order_id, $bill, $result );
             wp_send_json_success([
                 'verify'   => true,
                 'message'  => $result['message'],
@@ -68,6 +82,7 @@ class JaiPay_Ajax {
             'wait-verify-' . $bill,
             sprintf( 'รอเจ้าหน้าที่ตรวจสอบสลิปบิลที่ %d (%s)', $bill, $result['message'] )
         );
+        do_action( 'jaipay_slip_result', $order_id, $bill, $result );
 
         if ( ! empty( $result['manual'] ) ) {
             wp_send_json_success([
