@@ -255,11 +255,13 @@ class JaiPay_Slip_Verify {
     }
 
     private function log_slipok( string $uri, array $request, ?int $http_code, ?array $body, ?string $curl_error ): void {
-        $upload_dir = wp_upload_dir();
-        $log_dir    = trailingslashit( $upload_dir['basedir'] ) . 'slips';
+        // เก็บนอก uploads เพราะ log มีชื่อผู้โอน/เลขอ้างอิง และ uploads เปิดอ่านได้จากภายนอก
+        $log_dir = WP_CONTENT_DIR . '/jaipay-logs';
 
         if ( ! is_dir( $log_dir ) ) {
             wp_mkdir_p( $log_dir );
+            file_put_contents( $log_dir . '/index.php', "<?php // silence\n" );
+            file_put_contents( $log_dir . '/.htaccess', "Deny from all\n" );
         }
 
         $log_file = $log_dir . '/slip-log-' . wp_date( 'Y-m-d' ) . '.log';
