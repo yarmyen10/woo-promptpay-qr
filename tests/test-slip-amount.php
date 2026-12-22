@@ -37,4 +37,20 @@ foreach ( $phones as $name => [ $slip, $ok ] ) {
 $pass = JaiPay_Slip_Verify::phones_match( '', 'xxx-xxx-5678' ) === false;   // ร้านยังไม่ตั้งเบอร์
 $failed += $pass ? 0 : 1;
 echo ( $pass ? 'PASS ' : 'FAIL ' ) . 'phone: เบอร์ร้านว่าง' . PHP_EOL;
+
+// สลิป Biller: SlipOK ปิดเลขผู้รับ รหัสร้าน K-Shop อยู่ใน ref1 — รหัสสมมติ
+$masked = [ "type" => "BILLERID", "value" => "XXXXXXXXXXX1501" ];
+$billers = [
+    "K-Shop ref1 ตรงร้าน"         => [ [ "ref1" => "KB000000000001", "receiver" => [ "proxy" => $masked ] ], true ],
+    "ref1 ตัวพิมพ์เล็ก"            => [ [ "ref1" => "kb000000000001", "receiver" => [ "proxy" => $masked ] ], true ],
+    "ref1 ร้านอื่น เลขท้ายเดียวกัน" => [ [ "ref1" => "KB000000000002", "receiver" => [ "proxy" => $masked ] ], false ],
+    "ref1 ว่าง"                  => [ [ "ref1" => "",               "receiver" => [ "proxy" => $masked ] ], false ],
+    "ไม่มี ref1"                  => [ [ "receiver" => [ "proxy" => $masked ] ], false ],
+    "Biller ID เต็มตรงกัน"         => [ [ "receiver" => [ "proxy" => [ "type" => "BILLERID", "value" => "KB000000000001" ] ] ], true ],
+];
+foreach ( $billers as $name => [ $data, $ok ] ) {
+    $pass = JaiPay_Slip_Verify::biller_match( "KB000000000001", $data ) === $ok;
+    $failed += $pass ? 0 : 1;
+    echo ( $pass ? "PASS " : "FAIL " ) . "biller: " . $name . PHP_EOL;
+}
 exit( $failed ? 1 : 0 );

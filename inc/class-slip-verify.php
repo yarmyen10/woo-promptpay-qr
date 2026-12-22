@@ -197,7 +197,7 @@ class JaiPay_Slip_Verify {
 
         if ( $proxy_type === 'BILLERID' && $proxy_value ) {
             $our_biller = (string) get_option( 'promptpay_biller_id', '' );
-            if ( $our_biller && $proxy_value !== $our_biller ) {
+            if ( $our_biller && ! self::biller_match( $our_biller, (array) $body['data'] ) ) {
                 return $this->fail( 'สลิปโอนไปยัง Biller อื่น ไม่ใช่บัญชีของร้าน' );
             }
         }
@@ -233,6 +233,16 @@ class JaiPay_Slip_Verify {
     }
 
     // ---- Helpers ----
+
+    /**
+     * รหัสร้าน ($ours) ตรงกับผู้รับบนสลิป Biller ไหม
+     * SlipOK ปิดเลขผู้รับ ("XXXXXXXXXXX1501") รหัสร้าน K-Shop อยู่ใน ref1 แทน
+     * ห้ามเทียบแค่เลขท้าย: หลายร้านอาจลงท้ายเหมือนกัน
+     */
+    public static function biller_match( string $ours, array $data ): bool {
+        return strcasecmp( $ours, (string) ( $data['ref1'] ?? '' ) ) === 0
+            || $ours === ( $data['receiver']['proxy']['value'] ?? '' );
+    }
 
     /**
      * เบอร์ร้าน ($ours) ตรงกับเบอร์ผู้รับบนสลิป ($slip) ไหม
