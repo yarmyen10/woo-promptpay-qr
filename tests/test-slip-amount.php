@@ -53,4 +53,22 @@ foreach ( $billers as $name => [ $data, $ok ] ) {
     $failed += $pass ? 0 : 1;
     echo ( $pass ? "PASS " : "FAIL " ) . "biller: " . $name . PHP_EOL;
 }
+
+// URL ของ SlipOK: ปลั๊กอินต่อ branch id เอง แม้ endpoint จะมีเลขสาขาติดมาแล้ว
+$base  = "https://api.slipok.com/api/line/apikey";
+$urls  = [
+    "endpoint ปกติ"            => [ "$base/", "84301" ],
+    "ไม่มี / ท้าย"               => [ $base, "84301" ],
+    "เลขสาขาติดมาแล้ว"          => [ "$base/84301", "84301" ],
+    "เลขสาขาติดมา มี / ท้าย"     => [ "$base/84301/", "84301" ],
+    "เลขสาขาเก่าค้าง"            => [ "$base/67642", "84301" ],
+];
+foreach ( $urls as $name => [ $endpoint, $branch ] ) {
+    $pass = JaiPay_Slip_Verify::slipok_url( $endpoint, $branch ) === "$base/84301";
+    $failed += $pass ? 0 : 1;
+    echo ( $pass ? "PASS " : "FAIL " ) . "url: " . $name . PHP_EOL;
+}
+$pass = JaiPay_Slip_Verify::slipok_url( "$base/84301", "" ) === "$base/84301/"; // ไม่ตั้ง branch: ไม่ตัดอะไร (เหมือนเดิม)
+$failed += $pass ? 0 : 1;
+echo ( $pass ? "PASS " : "FAIL " ) . "url: ไม่มี branch id" . PHP_EOL;
 exit( $failed ? 1 : 0 );

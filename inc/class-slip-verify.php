@@ -149,7 +149,7 @@ class JaiPay_Slip_Verify {
      * ตรวจสอบสลิปผ่าน SlipOK API
      */
     private function verify_via_slipok( string $tmp_file, float $expected_amount ): array {
-        $uri    = trailingslashit( $this->endpoint ) . $this->branch_id;
+        $uri    = self::slipok_url( $this->endpoint, $this->branch_id );
         $fields = [
             'files' => new CURLFile( $tmp_file ),
             'log'   => 'true',
@@ -233,6 +233,16 @@ class JaiPay_Slip_Verify {
     }
 
     // ---- Helpers ----
+
+    /**
+     * URL ตรวจสลิป = endpoint + branch id
+     * ตัดเลขท้าย endpoint ออกก่อน: เคยมีคนวางเลขสาขาติดมา ได้ .../84301/84301 แล้วทุกสลิปขึ้น 404
+     */
+    public static function slipok_url( string $endpoint, string $branch_id ): string {
+        $base = rtrim( $endpoint, '/' );
+        if ( $branch_id !== '' ) $base = preg_replace( '~/\d+$~', '', $base );
+        return $base . '/' . $branch_id;
+    }
 
     /**
      * รหัสร้าน ($ours) ตรงกับผู้รับบนสลิป Biller ไหม
