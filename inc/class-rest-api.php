@@ -120,7 +120,7 @@ class JaiPay_REST_API {
     public static function get_config(): WP_REST_Response {
         $gateway = self::gateway();
         return rest_ensure_response([
-            'phone'            => get_option( 'promptpay_phone', $gateway ? $gateway->get_option('phone') : '' ),
+            'phone'            => jaipay_default_phone(),
             'slipok_key'       => get_option( 'promptpay_slipok_key', '' ),
             'slipok_branch_id' => get_option( 'promptpay_slipok_branch_id', '' ),
             'slipok_endpoint'  => get_option( 'promptpay_slipok_endpoint', '' ),

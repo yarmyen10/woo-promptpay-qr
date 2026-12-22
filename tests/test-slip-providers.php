@@ -46,10 +46,19 @@ check( 'recv biller ไม่มีเลข',  $V::slip2go_receiver( 'biller', 
 check( 'recv phone', $V::slip2go_receiver( 'phone', '0810000000', 'ร้าน', '' ), [ 'accountType' => '02001', 'accountNameTH' => 'ร้าน', 'accountNumber' => '0810000000' ] );
 check( 'recv phone ไม่มีเบอร์',  $V::slip2go_receiver( 'phone', '', 'ร้าน', '9' ), null );
 
-$store = [ 'R1' => [ 'order' => 1, 'bill' => 1, 'time' => 1 ] ];
-check( 'ref ออเดอร์อื่น',     $V::transref_taken( $store, 'R1', 2, 1 ), true );
-check( 'ref บิลอื่น',        $V::transref_taken( $store, 'R1', 1, 2 ), true );
-check( 'ref re-verify เดิม', $V::transref_taken( $store, 'R1', 1, 1 ), false );
-check( 'ref ว่าง',           $V::transref_taken( $store, '', 2, 1 ), false );
-check( 'ref ใหม่',           $V::transref_taken( $store, 'R2', 2, 1 ), false );
+$store = [ 'R1' => [ 'order' => 1, 'bill' => 1, 'hash' => 'h1', 'time' => 1 ] ];
+check( 'ref ออเดอร์อื่น',     $V::transref_taken( $store, 'R1', 2, 1, 'h1' ), true );
+check( 'ref บิลอื่น',        $V::transref_taken( $store, 'R1', 1, 2, 'h1' ), true );
+check( 'ref re-verify ไฟล์เดิม', $V::transref_taken( $store, 'R1', 1, 1, 'h1' ), false );
+check( 'ref บิลเดิมแต่ไฟล์ใหม่ (บิลถูกรีเซ็ต)', $V::transref_taken( $store, 'R1', 1, 1, 'h2' ), true );
+check( 'ref ว่าง',           $V::transref_taken( $store, '', 2, 1, 'h1' ), false );
+check( 'ref ใหม่',           $V::transref_taken( $store, 'R2', 2, 1, 'h1' ), false );
+
+$data = fn( string $acct, string $ref1 = '' ) => [ 'ref1' => $ref1, 'receiver' => [ 'account' => [ 'proxy' => [ 'account' => $acct ] ] ] ];
+check( 'recv ok phone ตรง',    $V::slip2go_receiver_ok( 'phone', '0810008799', '', $data( 'xxx-xxx-8799' ) ), true );
+check( 'recv ok phone คนละเบอร์', $V::slip2go_receiver_ok( 'phone', '0810008799', '', $data( 'xxx-xxx-1111' ) ), false );
+check( 'recv ok biller ref1',  $V::slip2go_receiver_ok( 'biller', '', 'KB1', $data( 'XXXX1501', 'kb1' ) ), true );
+check( 'recv ok biller ร้านอื่น', $V::slip2go_receiver_ok( 'biller', '', 'KB1', $data( 'XXXX1501', 'KB2' ) ), false );
+check( 'recv ok ไม่มีข้อมูล',     $V::slip2go_receiver_ok( 'biller', '', 'KB1', [] ), false );
+check( 'recv ok ไม่ได้ตั้งรหัสร้าน', $V::slip2go_receiver_ok( 'biller', '', '', $data( '', '' ) ), false );
 exit( $failed ? 1 : 0 );

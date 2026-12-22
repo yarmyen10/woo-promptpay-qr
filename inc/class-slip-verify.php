@@ -60,7 +60,10 @@ class JaiPay_Slip_Verify {
             if ( ! $result['success'] ) return $result;
 
             $label = $provider === 'slip2go' ? 'Slip2Go' : 'SlipOK';
-            if ( ! self::claim_transref( (string) ( $result['data']['transRef'] ?? '' ), $order_id, $bill ) ) {
+            $ref = (string) ( $result['data']['transRef'] ?? '' );
+            // Slip2Go ไม่มีเลขอ้างอิง = กันสลิปซ้ำไม่ได้ ให้เจ้าหน้าที่ดู
+            if ( $ref === '' && $provider === 'slip2go' ) return $manual + [ 'provider' => $provider ];
+            if ( ! self::claim_transref( $ref, $order_id, $bill, (string) md5_file( $tmp_file ) ) ) {
                 return [ 'success' => false, 'message' => 'สลิปนี้ถูกใช้ไปแล้ว', 'provider' => $provider ];
             }
             $result['note'] = trim( ( $result['note'] ?? '' ) . ' (ตรวจด้วย ' . $label . ')' );
@@ -109,21 +112,30 @@ class JaiPay_Slip_Verify {
         return array_filter( [ 'accountType' => '02001', 'accountNameTH' => $name, 'accountNumber' => $target ], 'strlen' );
     }
 
-    /** transRef นี้ถูกใช้กับออเดอร์/บิลอื่นแล้วหรือยัง */
-    public static function transref_taken( array $store, string $ref, int $order_id, int $bill ): bool {
+    /** ผู้รับในผลของ Slip2Go ตรงกับร้านจริงไหม — ไม่พึ่ง checkReceiver ฝั่งเดียว */
+    public static function slip2go_receiver_ok( string $qr_mode, string $target, string $shop_code, array $data ): bool {
+        $account = (string) ( $data['receiver']['account']['proxy']['account'] ?? '' );
+        if ( $qr_mode !== 'biller' ) return self::phones_match( $target, $account );
+        return $shop_code !== ''
+            && ( strcasecmp( $shop_code, (string) ( $data['ref1'] ?? '' ) ) === 0 || $shop_code === $account );
+    }
+
+    /** transRef ถูกใช้แล้วหรือยัง — ยกเว้นตรวจซ้ำไฟล์เดิมของบิลเดิม (re-verify); บิลที่ถูกรีเซ็ตแล้วส่งรูปใหม่ไม่นับ */
+    public static function transref_taken( array $store, string $ref, int $order_id, int $bill, string $hash ): bool {
         if ( $ref === '' || ! isset( $store[ $ref ] ) ) return false;
-        return $order_id === 0 || $store[ $ref ]['order'] !== $order_id || $store[ $ref ]['bill'] !== $bill;
+        $row = $store[ $ref ];
+        return $order_id === 0 || $row['order'] !== $order_id || $row['bill'] !== $bill || $row['hash'] !== $hash;
     }
 
     /** กันใช้สลิปซ้ำข้ามผู้ให้บริการ (เก็บ 90 วัน) — false = ซ้ำ */
-    private static function claim_transref( string $ref, int $order_id, int $bill ): bool {
+    private static function claim_transref( string $ref, int $order_id, int $bill, string $hash ): bool {
         $store = (array) get_option( 'jaipay_slip_transrefs', [] );
-        if ( self::transref_taken( $store, $ref, $order_id, $bill ) ) return false;
+        if ( self::transref_taken( $store, $ref, $order_id, $bill, $hash ) ) return false;
         if ( $ref === '' || ! $order_id ) return true;
 
         $cutoff = time() - ( 90 * DAY_IN_SECONDS );
         $store  = array_filter( $store, fn( $row ) => $row['time'] > $cutoff );
-        $store[ $ref ] = [ 'order' => $order_id, 'bill' => $bill, 'time' => time() ];
+        $store[ $ref ] = [ 'order' => $order_id, 'bill' => $bill, 'hash' => $hash, 'time' => time() ];
         update_option( 'jaipay_slip_transrefs', $store, false );
         return true;
     }
@@ -278,7 +290,10 @@ class JaiPay_Slip_Verify {
             }
         }
 
-        return self::check_amount( (array) ( $body['data'] ?? [] ), $expected_amount );
+        $data = (array) ( $body['data'] ?? [] );
+        if ( ! self::slip2go_receiver_ok( $mode, $target, (string) get_option( 'promptpay_biller_id', '' ), $data ) ) return $manual;
+
+        return self::check_amount( $data, $expected_amount );
     }
 
     /**
@@ -295,7 +310,7 @@ class JaiPay_Slip_Verify {
 
         // ใช้ค่าที่จดไว้ตอนสั่ง; ออเดอร์ที่ไม่มีค่าจดไว้ใช้ตั้งค่าปัจจุบัน
         $mode   = (string) $order->get_meta( '_qr_mode', true ) ?: (string) get_option( 'promptpay_qr_mode', 'phone' );
-        $target = (string) $order->get_meta( '_qr_target', true ) ?: (string) get_option( 'promptpay_phone', '' );
+        $target = (string) $order->get_meta( '_qr_target', true ) ?: jaipay_default_phone();
         $receiver = self::slip2go_receiver(
             $mode,
             $target,
