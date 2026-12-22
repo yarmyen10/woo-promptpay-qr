@@ -379,13 +379,12 @@ class JaiPay_Slip_Verify {
     // ---- Helpers ----
 
     /**
-     * URL ตรวจสลิป = endpoint + branch id
-     * ตัดเลขท้าย endpoint ออกก่อน: เคยมีคนวางเลขสาขาติดมา ได้ .../84301/84301 แล้วทุกสลิปขึ้น 404
+     * URL ตรวจสลิป — endpoint ที่ลงท้ายด้วยเลขสาขาใช้ตามนั้น
+     * ค่าที่บันทึกแบบเก่า (endpoint แยกกับ branch id) ยังต่อให้
      */
     public static function slipok_url( string $endpoint, string $branch_id ): string {
         $base = rtrim( $endpoint, '/' );
-        if ( $branch_id !== '' ) $base = preg_replace( '~/\d+$~', '', $base );
-        return $base . '/' . $branch_id;
+        return preg_match( '~/\d+$~', $base ) ? $base : $base . '/' . $branch_id;
     }
 
     /**
