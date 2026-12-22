@@ -57,7 +57,7 @@ class JaiPay_Ajax {
         }
 
         $verifier = new JaiPay_Slip_Verify();
-        $result   = $verifier->verify( $slip_tmp, $amount, $mock );
+        $result   = $verifier->verify( $slip_tmp, $amount, $mock, $order_id, $bill );
 
         // Save the slip in every case so admins can review it later.
         JaiPay_Slip_Verify::save_slip_file( $slip_tmp, $order_id, $bill );
@@ -80,7 +80,7 @@ class JaiPay_Ajax {
         self::set_status(
             $order_id,
             'wait-verify-' . $bill,
-            sprintf( 'รอเจ้าหน้าที่ตรวจสอบสลิปบิลที่ %d (%s)', $bill, $result['message'] )
+            sprintf( 'รอเจ้าหน้าที่ตรวจสอบสลิปบิลที่ %d (%s)', $bill, trim( $result['message'] . ' ' . ( $result['provider'] ?? '' ) ) )
         );
         do_action( 'jaipay_slip_result', $order_id, $bill, $result );
 

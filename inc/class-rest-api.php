@@ -230,7 +230,7 @@ class JaiPay_REST_API {
         }
 
         $verifier = new JaiPay_Slip_Verify();
-        $result   = $verifier->verify( $slip_tmp, $amount, $mock );
+        $result   = $verifier->verify( $slip_tmp, $amount, $mock, $order_id, $bill );
 
         if ( $result['success'] ) {
             if ( $slip_hash ) JaiPay_Slip_Verify::mark_slip_used( $slip_hash );
@@ -333,7 +333,7 @@ class JaiPay_REST_API {
 
         $amount   = JaiPay_Slip_Verify::get_bill_amount( $order_id, $bill );
         $verifier = new JaiPay_Slip_Verify();
-        $result   = $verifier->verify( $filepath, $amount );
+        $result   = $verifier->verify( $filepath, $amount, null, $order_id, $bill );
 
         if ( $result['success'] ) {
             self::complete_order( $order_id, $bill, $result['note'] ?? '' );
