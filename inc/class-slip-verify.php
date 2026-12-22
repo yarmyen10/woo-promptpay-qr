@@ -7,7 +7,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 class JaiPay_Slip_Verify {
 
-    private const SLIPOK_API_DEFAULT = 'https://api.slipok.com/api/line/apikey/';
+    public  const SLIPOK_API_DEFAULT = 'https://api.slipok.com/api/line/apikey/';
     public  const META_KEY   = '_promptpay_slip_bill';
 
     private string $api_key;
