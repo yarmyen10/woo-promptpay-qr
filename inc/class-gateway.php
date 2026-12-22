@@ -9,8 +9,6 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 class JaiPay_Gateway extends WC_Payment_Gateway {
 
     public string $phone            = '';
-    public string $slipok_key       = '';
-    public string $slipok_endpoint  = '';
 
     public function __construct() {
         // ห้ามเปลี่ยน id — ถูกบันทึกเป็น _payment_method ของทุกออเดอร์ที่เคยสั่ง
@@ -27,8 +25,6 @@ class JaiPay_Gateway extends WC_Payment_Gateway {
         $this->title       = $this->get_option( 'title' );
         $this->description = $this->get_option( 'description' );
         $this->phone            = $this->get_option( 'phone' );
-        $this->slipok_key       = $this->get_option( 'slipok_key' );
-        $this->slipok_endpoint  = $this->get_option( 'slipok_endpoint' );
 
         // Hook บันทึกจาก WooCommerce Admin
         add_action(
@@ -48,8 +44,6 @@ class JaiPay_Gateway extends WC_Payment_Gateway {
      */
     public function sync_to_custom_options(): void {
         update_option( 'promptpay_phone',             $this->get_option('phone') );
-        update_option( 'promptpay_slipok_key',        $this->get_option('slipok_key') );
-        update_option( 'promptpay_slipok_endpoint',   $this->get_option('slipok_endpoint') );
     }
 
     public function get_title(): string {
@@ -103,18 +97,6 @@ class JaiPay_Gateway extends WC_Payment_Gateway {
                 'description' => 'เบอร์โทรที่ผูกกับบัญชี PromptPay',
                 'desc_tip'    => true,
             ],
-            'slipok_key' => [
-                'title'       => 'SlipOK API Key',
-                'type'        => 'text',
-                'description' => 'รับได้ฟรีที่ <a href="https://slipok.com" target="_blank">slipok.com</a> (100 ครั้ง/เดือน) — ถ้าว่างจะรอ Admin อนุมัติแทน',
-            ],
-            'slipok_endpoint' => [
-                'title'       => 'SlipOK API Endpoint',
-                'type'        => 'text',
-                'placeholder' => 'https://api.slipok.com/api/line/apikey/',
-                'description' => 'URL ของ SlipOK API — เว้นว่างเพื่อใช้ค่าเริ่มต้น',
-                'desc_tip'    => true,
-            ],
         ];
     }
 
@@ -157,7 +139,7 @@ class JaiPay_Gateway extends WC_Payment_Gateway {
 
         if ( $slip_tmp ) {
             $verifier = new JaiPay_Slip_Verify();
-            $result   = $verifier->verify( $slip_tmp, (float) $order->get_total() );
+            $result   = $verifier->verify( $slip_tmp, (float) $order->get_total(), null, (int) $order_id );
 
             if ( $result['success'] ) {
                 $order->payment_complete();

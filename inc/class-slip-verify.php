@@ -3,15 +3,16 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 /**
  * Class JaiPay_Slip_Verify
- * ตรวจสอบสลิปผ่าน SlipOK API หรือบันทึกรอ Admin อนุมัติ
+ * ตรวจสอบสลิปผ่าน SlipOK / Slip2Go หรือบันทึกรอ Admin อนุมัติ
  */
 class JaiPay_Slip_Verify {
 
-    private const SLIPOK_API_DEFAULT = 'https://api.slipok.com/api/line/apikey/';
+    public  const SLIPOK_API_DEFAULT = 'https://api.slipok.com/api/line/apikey/';
     public  const META_KEY   = '_promptpay_slip_bill';
 
     private string $api_key;
     private string $branch_id;
+    private string $endpoint;
 
     public function __construct() {
         $this->api_key   = (string) get_option( 'promptpay_slipok_key', '' );
@@ -23,33 +24,120 @@ class JaiPay_Slip_Verify {
     }
 
     /**
-     * Entry point — verify อัตโนมัติผ่าน SlipOK ถ้ามี API key, ไม่งั้น return manual flag
+     * Entry point — ลองตัวหลัก แล้วตัวสำรองเฉพาะตอนตัวหลักใช้งานไม่ได้ ไม่เหลือใครให้ถาม = รอเจ้าหน้าที่
      * $mock: WP_DEBUG เท่านั้น — true = สำเร็จ, false = ล้มเหลว, null = ปกติ
      *
-     * @return array{ success: bool, message: string, manual?: bool, data?: array }
+     * @return array{ success: bool, message: string, manual?: bool, data?: array, note?: string, provider?: string }
      */
-    public function verify( string $tmp_file, float $amount, ?bool $mock = null ): array {
+    public function verify( string $tmp_file, float $amount, ?bool $mock = null, int $order_id = 0, int $bill = 1 ): array {
         if ( defined( 'WP_DEBUG' ) && WP_DEBUG && $mock !== null ) {
             return $mock
                 ? $this->ok( '[mock] ชำระเงินสำเร็จ' )
                 : $this->fail( '[mock] สลิปไม่ผ่าน' );
         }
 
-        // ตรวจก่อนส่ง จะได้ไม่เสียโควต้า SlipOK กับไฟล์ที่ไม่ใช่รูป
+        // ตรวจก่อนส่ง จะได้ไม่เสียโควต้ากับไฟล์ที่ไม่ใช่รูป
         if ( @getimagesize( $tmp_file ) === false ) {
             return $this->fail( 'ไฟล์ที่แนบไม่ใช่รูปภาพ' );
         }
 
+        $manual = [ 'success' => false, 'manual' => true, 'message' => 'รอเจ้าหน้าที่ตรวจสอบสลิป' ];
+
         // ไม่รู้ยอดที่ต้องจ่าย = ตรวจยอดไม่ได้ ห้ามปล่อยผ่านอัตโนมัติ
-        if ( $this->api_key && $amount > 0 ) {
-            return $this->verify_via_slipok( $tmp_file, $amount );
+        if ( $amount <= 0 ) return $manual;
+
+        $providers = self::providers(
+            (string) get_option( 'jaipay_slip_primary', 'slipok' ),
+            (string) get_option( 'jaipay_slip_backup', '' )
+        );
+        foreach ( $providers as $provider ) {
+            $result = $provider === 'slip2go'
+                ? $this->verify_via_slip2go( $tmp_file, $amount, $order_id )
+                : $this->verify_via_slipok( $tmp_file, $amount );
+            if ( ! empty( $result['unavailable'] ) ) continue;
+
+            $result['provider'] = $provider;
+            if ( ! $result['success'] ) return $result;
+
+            $label = $provider === 'slip2go' ? 'Slip2Go' : 'SlipOK';
+            $ref = (string) ( $result['data']['transRef'] ?? '' );
+            // Slip2Go ไม่มีเลขอ้างอิง = กันสลิปซ้ำไม่ได้ ให้เจ้าหน้าที่ดู
+            if ( $ref === '' && $provider === 'slip2go' ) return $manual + [ 'provider' => $provider ];
+            if ( ! self::claim_transref( $ref, $order_id, $bill, (string) md5_file( $tmp_file ) ) ) {
+                return [ 'success' => false, 'message' => 'สลิปนี้ถูกใช้ไปแล้ว', 'provider' => $provider ];
+            }
+            $result['note'] = trim( ( $result['note'] ?? '' ) . ' (ตรวจด้วย ' . $label . ')' );
+            return $result;
         }
 
-        return [
-            'success' => false,
-            'manual'  => true,
-            'message' => 'รอเจ้าหน้าที่ตรวจสอบสลิป',
-        ];
+        return $manual;
+    }
+
+    /** ลำดับผู้ให้บริการที่จะลอง */
+    public static function providers( string $primary, string $backup ): array {
+        $known = [ 'slipok', 'slip2go' ];
+        $list  = [ in_array( $primary, $known, true ) ? $primary : 'slipok' ];
+        if ( in_array( $backup, $known, true ) && $backup !== $list[0] ) $list[] = $backup;
+        return $list;
+    }
+
+    /** ผลของ Slip2Go: pass | fail | manual | unavailable */
+    public static function slip2go_outcome( ?int $http, ?array $body, string $curl_error ): string {
+        if ( $curl_error !== '' ) return 'unavailable';
+        $code = (string) ( $body['code'] ?? '' );
+        // 200000 = แค่เจอสลิป ไม่ยืนยันว่าเช็กผู้รับแล้ว ห้ามนับว่าผ่าน
+        if ( $code === '200200' ) return 'pass';
+        if ( in_array( $code, [ '200401', '200402', '200403', '200404', '200406', '200500', '200501' ], true ) ) return 'fail';
+        if ( $code === '200502' || preg_match( '/^(401|429|500)\d{3}$/', $code ) ) return 'unavailable';
+        if ( $code === '' && in_array( $http, [ 401, 403, 404, 429 ], true ) ) return 'unavailable';
+        if ( $code === '' && $http >= 500 ) return 'unavailable';
+        return 'manual';
+    }
+
+    /** SlipOK ใช้งานไม่ได้ (ไม่ใช่สลิปไม่ผ่าน): 1001 สาขา, 1002 key, 1003 แพ็กเกจหมดอายุ, 1004 โควตาหมด, 1009 ธนาคารล่ม */
+    public static function slipok_unavailable( ?int $http, ?int $code, string $curl_error ): bool {
+        return $curl_error !== ''
+            || in_array( $code, [ 1001, 1002, 1003, 1004, 1009 ], true )
+            || in_array( $http, [ 401, 403, 404, 429 ], true )
+            || $http >= 500;
+    }
+
+    /** เงื่อนไขผู้รับที่ส่งให้ Slip2Go — null = ข้อมูลไม่พอ ห้ามตรวจอัตโนมัติ */
+    public static function slip2go_receiver( string $qr_mode, string $target, string $name, string $number ): ?array {
+        if ( $qr_mode === 'biller' ) {
+            if ( $name === '' || $number === '' ) return null;
+            return [ 'accountType' => '03000', 'accountNameTH' => $name, 'accountNumber' => $number ];
+        }
+        if ( $target === '' ) return null;
+        return array_filter( [ 'accountType' => '02001', 'accountNameTH' => $name, 'accountNumber' => $target ], 'strlen' );
+    }
+
+    /** ผู้รับในผลของ Slip2Go ตรงกับร้านจริงไหม — ไม่พึ่ง checkReceiver ฝั่งเดียว */
+    public static function slip2go_receiver_ok( string $qr_mode, string $target, string $shop_code, array $data ): bool {
+        $account = (string) ( $data['receiver']['account']['proxy']['account'] ?? '' );
+        if ( $qr_mode !== 'biller' ) return self::phones_match( $target, $account );
+        return $shop_code !== ''
+            && ( strcasecmp( $shop_code, (string) ( $data['ref1'] ?? '' ) ) === 0 || $shop_code === $account );
+    }
+
+    /** transRef ถูกใช้แล้วหรือยัง — ยกเว้นตรวจซ้ำไฟล์เดิมของบิลเดิม (re-verify); บิลที่ถูกรีเซ็ตแล้วส่งรูปใหม่ไม่นับ */
+    public static function transref_taken( array $store, string $ref, int $order_id, int $bill, string $hash ): bool {
+        if ( $ref === '' || ! isset( $store[ $ref ] ) ) return false;
+        $row = $store[ $ref ];
+        return $order_id === 0 || $row['order'] !== $order_id || $row['bill'] !== $bill || $row['hash'] !== $hash;
+    }
+
+    /** กันใช้สลิปซ้ำข้ามผู้ให้บริการ (เก็บ 90 วัน) — false = ซ้ำ */
+    private static function claim_transref( string $ref, int $order_id, int $bill, string $hash ): bool {
+        $store = (array) get_option( 'jaipay_slip_transrefs', [] );
+        if ( self::transref_taken( $store, $ref, $order_id, $bill, $hash ) ) return false;
+        if ( $ref === '' || ! $order_id ) return true;
+
+        $cutoff = time() - ( 90 * DAY_IN_SECONDS );
+        $store  = array_filter( $store, fn( $row ) => $row['time'] > $cutoff );
+        $store[ $ref ] = [ 'order' => $order_id, 'bill' => $bill, 'hash' => $hash, 'time' => time() ];
+        update_option( 'jaipay_slip_transrefs', $store, false );
+        return true;
     }
 
     /**
@@ -149,6 +237,8 @@ class JaiPay_Slip_Verify {
      * ตรวจสอบสลิปผ่าน SlipOK API
      */
     private function verify_via_slipok( string $tmp_file, float $expected_amount ): array {
+        if ( $this->api_key === '' ) return [ 'unavailable' => true ];
+
         $uri    = self::slipok_url( $this->endpoint, $this->branch_id );
         $fields = [
             'files' => new CURLFile( $tmp_file ),
@@ -162,7 +252,7 @@ class JaiPay_Slip_Verify {
             CURLOPT_POSTFIELDS     => $fields,
             CURLOPT_HTTPHEADER     => [ 'x-authorization: ' . $this->api_key ],
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 30,
+            CURLOPT_TIMEOUT        => 20,
         ]);
         $raw_body  = curl_exec( $ch );
         $http_code = curl_getinfo( $ch, CURLINFO_HTTP_CODE );
@@ -171,13 +261,11 @@ class JaiPay_Slip_Verify {
 
         $req_log = array_diff_key( $fields, [ 'files' => null ] );
 
-        if ( $raw_body === false || $curl_err ) {
-            $this->log_slipok( $uri, $req_log, null, null, $curl_err );
-            return $this->fail( 'เชื่อมต่อ SlipOK API ไม่ได้: ' . $curl_err );
-        }
+        $body = $raw_body === false ? null : json_decode( $raw_body, true );
+        $this->log_call( 'slipok', $uri, $req_log, $http_code, $body, $curl_err );
 
-        $body = json_decode( $raw_body, true );
-        $this->log_slipok( $uri, $req_log, $http_code, $body, null );
+        $code = isset( $body['code'] ) ? (int) $body['code'] : null;
+        if ( self::slipok_unavailable( $http_code, $code, $curl_err ) ) return [ 'unavailable' => true ];
 
         if ( empty( $body['success'] ) ) {
             $reason = $body['message'] ?? 'อ่านสลิปไม่ได้';
@@ -201,6 +289,62 @@ class JaiPay_Slip_Verify {
                 return $this->fail( 'สลิปโอนไปยัง Biller อื่น ไม่ใช่บัญชีของร้าน' );
             }
         }
+
+        $data = (array) ( $body['data'] ?? [] );
+        if ( ! self::slip2go_receiver_ok( $mode, $target, (string) get_option( 'promptpay_biller_id', '' ), $data ) ) return $manual;
+
+        return self::check_amount( $data, $expected_amount );
+    }
+
+    /**
+     * ตรวจสอบสลิปผ่าน Slip2Go — ให้ Slip2Go เช็กผู้รับกับสลิปซ้ำ ส่วนยอดเช็กเอง
+     */
+    private function verify_via_slip2go( string $tmp_file, float $expected_amount, int $order_id ): array {
+        $url    = rtrim( (string) get_option( 'jaipay_slip2go_url', '' ), '/' );
+        $secret = (string) get_option( 'jaipay_slip2go_secret', '' );
+        if ( stripos( $url, 'https://' ) !== 0 || $secret === '' ) return [ 'unavailable' => true ];
+
+        $manual = [ 'success' => false, 'manual' => true, 'message' => 'รอเจ้าหน้าที่ตรวจสอบสลิป' ];
+        $order  = $order_id && function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : false;
+        if ( ! $order ) return $manual;
+
+        // ใช้ค่าที่จดไว้ตอนสั่ง; ออเดอร์ที่ไม่มีค่าจดไว้ใช้ตั้งค่าปัจจุบัน
+        $mode   = (string) $order->get_meta( '_qr_mode', true ) ?: (string) get_option( 'promptpay_qr_mode', 'phone' );
+        $target = (string) $order->get_meta( '_qr_target', true ) ?: jaipay_default_phone();
+        $receiver = self::slip2go_receiver(
+            $mode,
+            $target,
+            (string) get_option( 'jaipay_slip2go_account_name', '' ),
+            (string) get_option( 'jaipay_slip2go_account_number', '' )
+        );
+        if ( $receiver === null ) return $manual;
+
+        $uri     = $url . '/api/verify-slip/qr-image/info';
+        $payload = [ 'checkDuplicate' => true, 'checkReceiver' => [ $receiver ] ];
+
+        $ch = curl_init( $uri );
+        curl_setopt_array( $ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => [
+                'file'    => new CURLFile( $tmp_file, mime_content_type( $tmp_file ) ?: 'image/jpeg', 'slip.jpg' ),
+                'payload' => wp_json_encode( $payload ),
+            ],
+            CURLOPT_HTTPHEADER     => [ 'Authorization: Bearer ' . $secret ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 20,
+        ]);
+        $raw_body  = curl_exec( $ch );
+        $http_code = curl_getinfo( $ch, CURLINFO_HTTP_CODE );
+        $curl_err  = curl_error( $ch );
+        curl_close( $ch );
+
+        $body = $raw_body === false ? null : json_decode( $raw_body, true );
+        $this->log_call( 'slip2go', $uri, $payload, $http_code, $body, $curl_err );
+
+        $outcome = self::slip2go_outcome( $http_code, $body, $curl_err );
+        if ( $outcome === 'unavailable' ) return [ 'unavailable' => true ];
+        if ( $outcome === 'manual' ) return $manual;
+        if ( $outcome === 'fail' ) return $this->fail( 'สลิปไม่ถูกต้อง: ' . ( $body['message'] ?? '' ) );
 
         return self::check_amount( (array) ( $body['data'] ?? [] ), $expected_amount );
     }
@@ -274,7 +418,7 @@ class JaiPay_Slip_Verify {
         return [ 'success' => false, 'message' => $message ];
     }
 
-    private function log_slipok( string $uri, array $request, ?int $http_code, ?array $body, ?string $curl_error ): void {
+    private function log_call( string $provider, string $uri, array $request, ?int $http_code, ?array $body, string $curl_error ): void {
         // เก็บนอก uploads เพราะ log มีชื่อผู้โอน/เลขอ้างอิง และ uploads เปิดอ่านได้จากภายนอก
         $log_dir = WP_CONTENT_DIR . '/jaipay-logs';
 
@@ -287,13 +431,14 @@ class JaiPay_Slip_Verify {
         $log_file = $log_dir . '/slip-log-' . wp_date( 'Y-m-d' ) . '.log';
 
         $entry = [
-            'time'    => wp_date( 'Y-m-d H:i:s' ),
+            'time'     => wp_date( 'Y-m-d H:i:s' ),
+            'provider' => $provider,
             'method'  => 'POST',
             'uri'     => $uri,
             'request' => $request,
         ];
 
-        if ( $curl_error !== null ) {
+        if ( $curl_error !== '' ) {
             $entry['curl_error'] = $curl_error;
         } else {
             $entry['http_code'] = $http_code;
