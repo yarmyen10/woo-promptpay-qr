@@ -120,10 +120,10 @@ class JaiPay_REST_API {
     public static function get_config(): WP_REST_Response {
         $gateway = self::gateway();
         return rest_ensure_response([
-            'phone'            => $gateway ? $gateway->get_option('phone')           : '',
-            'slipok_key'       => $gateway ? $gateway->get_option('slipok_key')      : '',
+            'phone'            => get_option( 'promptpay_phone', $gateway ? $gateway->get_option('phone') : '' ),
+            'slipok_key'       => get_option( 'promptpay_slipok_key', '' ),
             'slipok_branch_id' => get_option( 'promptpay_slipok_branch_id', '' ),
-            'slipok_endpoint'  => $gateway ? $gateway->get_option('slipok_endpoint') : '',
+            'slipok_endpoint'  => get_option( 'promptpay_slipok_endpoint', '' ),
             'qr_mode'          => get_option( 'promptpay_qr_mode', 'phone' ),
             'biller_id'        => get_option( 'promptpay_biller_id', '' ),
             'kshop_payload'    => get_option( KShop_QR_Generator::OPTION_PAYLOAD, '' ),
@@ -140,10 +140,10 @@ class JaiPay_REST_API {
 
         update_option( 'woocommerce_promptpay_qr_settings', $settings );
 
-        // Sync standalone options
-        if ( isset( $settings['phone'] ) )          update_option( 'promptpay_phone',           $settings['phone'] );
-        if ( isset( $settings['slipok_key'] ) )      update_option( 'promptpay_slipok_key',       $settings['slipok_key'] );
-        if ( isset( $settings['slipok_endpoint'] ) ) update_option( 'promptpay_slipok_endpoint',  $settings['slipok_endpoint'] );
+        // Sync standalone options — เขียนเฉพาะที่ส่งมา ค่าเก่าใน gateway ห้ามทับค่าที่ตั้งจากหน้า JaiPay
+        if ( $req->has_param('phone') )              update_option( 'promptpay_phone',            $req->get_param('phone') );
+        if ( $req->has_param('slipok_key') )         update_option( 'promptpay_slipok_key',       $req->get_param('slipok_key') );
+        if ( $req->has_param('slipok_endpoint') )    update_option( 'promptpay_slipok_endpoint',  $req->get_param('slipok_endpoint') );
         if ( $req->has_param('slipok_branch_id') )   update_option( 'promptpay_slipok_branch_id', $req->get_param('slipok_branch_id') );
         if ( $req->has_param('qr_mode') )            update_option( 'promptpay_qr_mode',          $req->get_param('qr_mode') );
         if ( $req->has_param('biller_id') )          update_option( 'promptpay_biller_id',        $req->get_param('biller_id') );
