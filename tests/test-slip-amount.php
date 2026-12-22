@@ -54,21 +54,19 @@ foreach ( $billers as $name => [ $data, $ok ] ) {
     echo ( $pass ? "PASS " : "FAIL " ) . "biller: " . $name . PHP_EOL;
 }
 
-// URL ของ SlipOK: ปลั๊กอินต่อ branch id เอง แม้ endpoint จะมีเลขสาขาติดมาแล้ว
+// URL ของ SlipOK: ช่อง API เป็น URL เต็มพร้อมเลขสาขา; ค่าเก่าที่แยก branch id ไว้ยังต่อให้
 $base  = "https://api.slipok.com/api/line/apikey";
 $urls  = [
-    "endpoint ปกติ"            => [ "$base/", "84301" ],
-    "ไม่มี / ท้าย"               => [ $base, "84301" ],
-    "เลขสาขาติดมาแล้ว"          => [ "$base/84301", "84301" ],
-    "เลขสาขาติดมา มี / ท้าย"     => [ "$base/84301/", "84301" ],
-    "เลขสาขาเก่าค้าง"            => [ "$base/67642", "84301" ],
+    "URL เต็ม ไม่มี branch"       => [ "$base/84301", "", "$base/84301" ],
+    "URL เต็ม มี / ท้าย"          => [ "$base/84301/", "", "$base/84301" ],
+    "URL เต็ม ชนะ branch เก่า"    => [ "$base/84301", "67642", "$base/84301" ],
+    "URL เต็ม ตรงกับ branch"      => [ "$base/84301", "84301", "$base/84301" ],
+    "ค่าเก่า: endpoint + branch"  => [ "$base/", "84301", "$base/84301" ],
+    "ค่าเก่า: ไม่มี / ท้าย"         => [ $base, "84301", "$base/84301" ],
 ];
-foreach ( $urls as $name => [ $endpoint, $branch ] ) {
-    $pass = JaiPay_Slip_Verify::slipok_url( $endpoint, $branch ) === "$base/84301";
+foreach ( $urls as $name => [ $endpoint, $branch, $want ] ) {
+    $pass = JaiPay_Slip_Verify::slipok_url( $endpoint, $branch ) === $want;
     $failed += $pass ? 0 : 1;
     echo ( $pass ? "PASS " : "FAIL " ) . "url: " . $name . PHP_EOL;
 }
-$pass = JaiPay_Slip_Verify::slipok_url( "$base/84301", "" ) === "$base/84301/"; // ไม่ตั้ง branch: ไม่ตัดอะไร (เหมือนเดิม)
-$failed += $pass ? 0 : 1;
-echo ( $pass ? "PASS " : "FAIL " ) . "url: ไม่มี branch id" . PHP_EOL;
 exit( $failed ? 1 : 0 );

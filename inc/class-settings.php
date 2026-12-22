@@ -37,7 +37,7 @@ class JaiPay_Settings {
         register_setting( self::OPTION_GROUP, 'promptpay_phone',            $text );
         register_setting( self::OPTION_GROUP, 'promptpay_qr_mode',          $text );
         register_setting( self::OPTION_GROUP, 'promptpay_biller_id',        $text );
-        register_setting( self::OPTION_GROUP, 'promptpay_slipok_branch_id', $text );
+        register_setting( self::OPTION_GROUP, 'promptpay_slipok_endpoint',      [ 'sanitize_callback' => 'esc_url_raw' ] );
         register_setting( self::OPTION_GROUP, 'jaipay_slip_primary',           $text );
         register_setting( self::OPTION_GROUP, 'jaipay_slip_backup',            [ 'sanitize_callback' => [ self::class, 'sanitize_backup' ] ] );
         register_setting( self::OPTION_GROUP, 'jaipay_slip2go_url',            [ 'sanitize_callback' => 'esc_url_raw' ] );
@@ -100,6 +100,10 @@ class JaiPay_Settings {
         $payload = get_option( KShop_QR_Generator::OPTION_PAYLOAD, '' );
         $primary = get_option( 'jaipay_slip_primary', 'slipok' );
         $backup  = get_option( 'jaipay_slip_backup', '' );
+        // ช่อง API โชว์ URL เต็มที่ใช้จริง รวมเลขสาขาที่เคยบันทึกแยกไว้
+        $endpoint = (string) get_option( 'promptpay_slipok_endpoint', '' );
+        $branch   = (string) get_option( 'promptpay_slipok_branch_id', '' );
+        $slipok   = $endpoint === '' && $branch === '' ? '' : JaiPay_Slip_Verify::slipok_url( $endpoint ?: JaiPay_Slip_Verify::SLIPOK_API_DEFAULT, $branch );
         ?>
         <div class="wrap">
             <h1>⚙️ JaiPay Settings</h1>
@@ -171,11 +175,11 @@ class JaiPay_Settings {
                         <h3>SlipOK <span class="description jaipay-role"></span></h3>
                         <table class="form-table">
                             <tr>
-                                <th scope="row"><label for="promptpay_slipok_branch_id">Branch ID</label></th>
-                                <td><input type="text" id="promptpay_slipok_branch_id" name="promptpay_slipok_branch_id" value="<?php echo esc_attr( get_option( 'promptpay_slipok_branch_id' ) ); ?>" class="regular-text"></td>
+                                <th scope="row"><label for="promptpay_slipok_endpoint">API</label></th>
+                                <td><input type="url" id="promptpay_slipok_endpoint" name="promptpay_slipok_endpoint" value="<?php echo esc_attr( $slipok ); ?>" class="regular-text" placeholder="<?php echo esc_attr( JaiPay_Slip_Verify::SLIPOK_API_DEFAULT . '12345' ); ?>"></td>
                             </tr>
                             <tr>
-                                <th scope="row"><label for="promptpay_slipok_key">API key</label></th>
+                                <th scope="row"><label for="promptpay_slipok_key">API Key</label></th>
                                 <td><input type="password" id="promptpay_slipok_key" name="promptpay_slipok_key" value="" autocomplete="new-password" class="regular-text" placeholder="<?php echo get_option( 'promptpay_slipok_key' ) ? esc_attr( 'บันทึกแล้ว (เว้นว่าง = ใช้ค่าเดิม)' ) : ''; ?>"></td>
                             </tr>
                         </table>
