@@ -290,10 +290,7 @@ class JaiPay_Slip_Verify {
             }
         }
 
-        $data = (array) ( $body['data'] ?? [] );
-        if ( ! self::slip2go_receiver_ok( $mode, $target, (string) get_option( 'promptpay_biller_id', '' ), $data ) ) return $manual;
-
-        return self::check_amount( $data, $expected_amount );
+        return self::check_amount( (array) ( $body['data'] ?? [] ), $expected_amount );
     }
 
     /**
@@ -346,7 +343,10 @@ class JaiPay_Slip_Verify {
         if ( $outcome === 'manual' ) return $manual;
         if ( $outcome === 'fail' ) return $this->fail( 'สลิปไม่ถูกต้อง: ' . ( $body['message'] ?? '' ) );
 
-        return self::check_amount( (array) ( $body['data'] ?? [] ), $expected_amount );
+        $data = (array) ( $body['data'] ?? [] );
+        if ( ! self::slip2go_receiver_ok( $mode, $target, (string) get_option( 'promptpay_biller_id', '' ), $data ) ) return $manual;
+
+        return self::check_amount( $data, $expected_amount );
     }
 
     /**
